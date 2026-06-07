@@ -1,0 +1,52 @@
+ResourceNotFoundException   →  just defines WHAT the error is
+InvalidOrderException       →  just defines WHAT the error is
+
+GlobalExceptionHandler      →  decides WHAT TO DO when those errors happen
+
+
+
+
+package edu.orderprocessor.graduation.exception;
+
+public class ResourceNotFoundException extends RuntimeException {
+
+    private final String resourceName;
+    private final Long   resourceId;
+
+    public ResourceNotFoundException(String resourceName, Long resourceId) {
+        super(resourceName + " with id " + resourceId + " not found");
+        this.resourceName = resourceName;
+        this.resourceId   = resourceId;
+    }
+
+    public String getResourceName() { return resourceName; }
+    public Long   getResourceId()   { return resourceId; }
+}
+for more detailed exception but it means i have to add the 2 fields to the record
+as it is the shape of the respons
+
+
+
+
+
+
+
+public ResponseEntity<Map<String, Object>> handleValidationErrors(
+
+If I send this:
+jsonPOST /api/orders
+{
+  "items": [
+    { "productId": null, "quantity": 0 }
+  ]
+}
+You get back:
+json{
+  "status": 400,
+  "error": "Validation Failed",
+  "fields": {
+    "items[0].productId": "Product ID is required",
+    "items[0].quantity":  "Quantity must be at least 1"
+  },
+  "timestamp": "2026-05-10T14:30:00"
+}

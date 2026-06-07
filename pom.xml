@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+        Spring Boot Parent gives us dependency management for free.
+        We inherit version numbers for hundreds of libraries so we don't manage them manually.
+
+        VERSION CHOICE: Spring Boot 3.5.x (latest stable 3.x line, as of May 2026).
+        We stay on 3.5 instead of 4.0 because:
+          - Spring Boot 4.0 requires Jackson 3, Jakarta EE 11, and has many breaking changes.
+          - 3.5 is the safest "latest" choice for a new project that wants mature ecosystem support.
+          - Java 21 is fully supported by Spring Boot 3.5.
+    -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.0.6</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.example</groupId>
+    <artifactId>spring-boot-advanced-api</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <name>Order Processing API</name>
+
+    <properties>
+        <!--
+            Java 21 is the current LTS (Long-Term Support) release.
+            LTS means it receives security patches for years — a safe production choice.
+            Spring Boot 3.5 supports Java 17, 21, and 23.
+        -->
+        <java.version>21</java.version>
+
+        <!--
+            MapStruct version declared here so the annotation processor can be wired up below.
+            MapStruct generates mapper code at compile time, so it needs to be an annotation processor.
+        -->
+        <mapstruct.version>1.6.3</mapstruct.version>
+    </properties>
+
+    <dependencies>
+
+        <!-- ===== WEB LAYER ===== -->
+        <!--
+            Includes embedded Tomcat + Spring MVC.
+            This is what lets us write @RestController classes and have them handle HTTP.
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!-- ===== VALIDATION ===== -->
+        <!--
+            Brings in Hibernate Validator (the reference implementation of Jakarta Bean Validation).
+            This powers @Valid, @NotNull, @Min, @Size etc. on our DTOs.
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!-- ===== DATABASE LAYER ===== -->
+        <!--
+            Spring Data JPA wraps Hibernate and gives us:
+              - @Entity, @Id, @OneToMany etc. for mapping objects to tables
+              - JpaRepository for free CRUD methods (findById, save, delete...)
+              - @Transactional support
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+
+        <!--
+            PostgreSQL JDBC driver — the actual wire protocol connector between Java and Postgres.
+            scope=runtime means it's only needed at runtime, not at compile time.
+        -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- ===== MAPPING ===== -->
+        <!--
+            MapStruct reads our @Mapper interfaces at COMPILE TIME and generates
+            concrete implementation classes. This is much faster than reflection-based
+            mappers like ModelMapper.
+        -->
+        <dependency>
+            <groupId>org.mapstruct</groupId>
+            <artifactId>mapstruct</artifactId>
+            <version>${mapstruct.version}</version>
+        </dependency>
+
+        <!-- ===== LOMBOK ===== -->
+        <!--
+            Lombok generates getters, setters, constructors, toString, equals/hashCode
+            via annotations at compile time. Keeps our entity/DTO classes clean.
+            optional=true means it won't be pulled in by other projects that depend on us.
+        -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+
+        <!-- ===== TESTING ===== -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <!-- Lombok is compile-only — exclude from the final runnable JAR -->
+                    <excludes>
+                        <exclude>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                        </exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
+
+            <!--
+                Annotation processors run at compile time to generate extra source files.
+                ORDER IS CRITICAL:
+                  1. Lombok runs first → generates getters/setters on entities and DTOs
+                  2. MapStruct runs second → reads those generated methods to build mappers
+
+                If MapStruct runs before Lombok, it sees no getters/setters and generates
+                empty or broken mapper implementations. Always Lombok then MapStruct.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <source>21</source>
+                    <target>21</target>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                            <version>${lombok.version}</version>
+                        </path>
+                        <path>
+                            <groupId>org.mapstruct</groupId>
+                            <artifactId>mapstruct-processor</artifactId>
+                            <version>${mapstruct.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>

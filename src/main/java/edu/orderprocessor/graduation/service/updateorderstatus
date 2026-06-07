@@ -1,0 +1,318 @@
+
+## Line 1 — find the order or stop immediately
+
+```java
+Order order = orderRepository.findByIdWithItems(id)
+    .orElseThrow(() -> new ResourceNotFoundException("Order", id));
+```
+
+`findByIdWithItems(id)` returns `Optional<Order>` — either the order exists or it does not.
+
+`orElseThrow()` unwraps it:
+```
+order exists   →  gives you the Order object, continues
+order missing  →  throws ResourceNotFoundException → GlobalExceptionHandler → 404
+```
+
+Everything after this line only runs if the order actually exists.
+
+---
+
+## Line 2 — define what is allowed
+
+```java
+List<String> valid = List.of("PENDING", "CONFIRMED", "CANCELLED");
+```
+
+Creates an immutable list of the three valid status values. `List.of()` is Java 9+ — you cannot add or remove from it after creation.
+
+This is the business rule living in the service — only these three values are acceptable. Nothing else gets through.
+
+---
+
+## Line 3 — validate what the client sent
+
+```java
+if (!valid.contains(newStatus.toUpperCase())) {
+    throw new InvalidOrderException(
+        "Invalid status. Allowed values: " + valid);
+}
+```
+
+`newStatus.toUpperCase()` — converts whatever the client sent to uppercase first:
+```
+"confirmed"  →  "CONFIRMED"   ✓ passes
+"Cancelled"  →  "CANCELLED"   ✓ passes
+"PENDING"    →  "PENDING"     ✓ passes
+"shipped"    →  "SHIPPED"     ✗ not in the list
+"anything"   →  "ANYTHING"    ✗ not in the list
+```
+
+`valid.contains(...)` — checks if that value exists in the list.
+
+`!` — the exclamation mark means NOT. So the full condition reads:
+
+```
+if the status the client sent is NOT in the valid list → throw the exception
+```
+
+`throw new InvalidOrderException(...)` — GlobalExceptionHandler catches this and returns:
+```json
+{
+  "status": 400,
+  "error": "Bad Request",
+  "message": "Invalid status. Allowed values: [PENDING, CONFIRMED, CANCELLED]"
+}
+```
+
+---
+
+## Line 4 — apply the change
+
+```java
+order.setStatus(newStatus.toUpperCase());
+```
+
+By this line we know two things for certain:
+- the order exists — otherwise we would have stopped at line 1
+- the status is valid — otherwise we would have stopped at line 3
+
+So now it is safe to apply the change. `.toUpperCase()` again — ensures it is always stored as uppercase in the database regardless of what the client sent.
+
+---
+
+## The hidden magic — no save() call
+
+```java
+order.setStatus(newStatus.toUpperCase());
+// ← no orderRepository.save(order) here
+return orderMapper.orderToResponseDTO(order);
+```
+
+There is no `save()` and yet the database gets updated. This is **dirty checking**.
+
+Here is what happens under the hood:
+
+```
+@Transactional starts
+    ↓
+findByIdWithItems(id) loads the Order
+    ↓
+Hibernate takes a SNAPSHOT of the Order at this moment
+    ↓
+order.setStatus("CONFIRMED")  ← you change it
+    ↓
+method ends → @Transactional commits
+    ↓
+Hibernate compares current state to the snapshot
+    ↓
+sees status changed from "PENDING" to "CONFIRMED"
+    ↓
+automatically fires:
+UPDATE orders SET status = 'CONFIRMED', updated_at = NOW() WHERE id = 1
+```
+
+You changed one field. Hibernate noticed. It wrote the UPDATE for you. No `save()` needed.
+
+This only works because the method is `@Transactional`. Without it, Hibernate is not watching — the change would be lost.
+
+---
+
+## Line 5 — return the updated order
+
+```java
+return orderMapper.orderToResponseDTO(order);
+```
+
+Converts the updated `Order` entity to `OrderResponseDTO` using MapStruct. The client receives the full order back with the new status visible:
+
+```json
+{
+  "id": 1,
+  "status": "CONFIRMED",
+  "totalPrice": 1419.97,
+  "items": [ ... ]
+}
+```
+
+---
+
+## The full flow visualised
+
+```
+Client sends:
+PATCH /api/orders/1/status?status=confirmed
+
+          ↓
+Controller passes id=1, status="confirmed" to service
+
+          ↓
+findByIdWithItems(1)
+  order exists?  NO  → 404 stops everything
+  order exists?  YES → continue
+
+          ↓
+"confirmed".toUpperCase() = "CONFIRMED"
+valid.contains("CONFIRMED")?  NO  → 400 stops everything
+valid.contains("CONFIRMED")?  YES → continue
+
+          ↓
+order.setStatus("CONFIRMED")
+Hibernate snapshots the change
+
+          ↓
+@Transactional commits
+Hibernate fires UPDATE automatically
+
+          ↓
+mapper converts entity → DTO
+
+          ↓
+Client receives 200 with updated order JSON
+```
+
+Two guard clauses at the top protect everything below them. By the time you reach `setStatus()` all possible failures have already been handled.
+
+
+
+
+
+order.setStatus(newStatus.toUpperCase());
+---
+
+## Where does `newStatus` come from?
+
+Follow the chain all the way from the client:
+
+**Client sends:**
+```
+PATCH http://localhost:8080/api/orders/1/status?status=confirmed
+```
+
+**Controller receives it:**
+```java
+@PatchMapping("/{id}/status")
+public ResponseEntity<OrderResponseDTO> updateStatus(
+        @PathVariable Long id,
+        @RequestParam String status) {         // ← "confirmed" lands here
+    return ResponseEntity.ok(orderService.updateOrderStatus(id, status));
+}
+```
+
+`@RequestParam String status` — Spring reads `?status=confirmed` from the URL and puts the value `"confirmed"` into the `status` variable.
+
+**Controller passes it to the service:**
+```java
+orderService.updateOrderStatus(id, status)  // passes "confirmed" to service
+```
+
+**Service receives it as `newStatus`:**
+```java
+public OrderResponseDTO updateOrderStatus(Long id, String newStatus) {
+//                                                      ↑
+//                                    "confirmed" arrives here as newStatus
+```
+
+So the full journey of the value:
+
+```
+URL ?status=confirmed
+        ↓
+@RequestParam String status  (controller)
+        ↓
+orderService.updateOrderStatus(id, status)
+        ↓
+String newStatus  (service parameter)
+```
+
+`newStatus` is just the parameter name the service chose to call it. It holds whatever string the client put in the URL.
+
+---
+
+## What is `.setStatus()`?
+
+`setStatus()` is a **setter method** — generated by Lombok's `@Data` on the `Order` entity.
+
+Without Lombok you would have to write this manually:
+
+```java
+// Order.java — without Lombok you write this yourself
+public void setStatus(String status) {
+    this.status = status;
+}
+```
+
+With `@Data` on the entity, Lombok generates it automatically at compile time. You never see it written out but it is there.
+
+---
+
+## What does `order.setStatus(newStatus.toUpperCase())` actually do?
+
+Break it into two parts:
+
+**Part 1 — `newStatus.toUpperCase()`**
+
+Takes the string and converts every character to uppercase:
+
+```
+"confirmed"  →  "CONFIRMED"
+"Cancelled"  →  "CANCELLED"
+"PENDING"    →  "PENDING"     (already uppercase, no change)
+```
+
+This runs first and produces a new string. The original `newStatus` is not changed — strings in Java are immutable. `.toUpperCase()` returns a brand new string.
+
+**Part 2 — `order.setStatus(...)`**
+
+Takes that uppercase string and sets it on the `order` object:
+
+```java
+// what setStatus does internally:
+this.status = "CONFIRMED";  // updates the field on the Order object in memory
+```
+
+Before this line:
+```
+order.status = "PENDING"
+```
+
+After this line:
+```
+order.status = "CONFIRMED"
+```
+
+The change happens in memory first. Then `@Transactional` detects it and writes it to the database when the method ends.
+
+---
+
+## The complete picture in one flow
+
+```
+URL: ?status=confirmed
+         ↓
+@RequestParam catches it → String status = "confirmed"
+         ↓
+passed to service → String newStatus = "confirmed"
+         ↓
+newStatus.toUpperCase() → "CONFIRMED"
+         ↓
+order.setStatus("CONFIRMED") → changes order.status in memory
+         ↓
+@Transactional ends → Hibernate fires:
+UPDATE orders SET status = 'CONFIRMED' WHERE id = 1
+         ↓
+database updated ✓
+```
+
+createOrder
+1. Validate request
+2. Create empty order
+3. For each requested item:
+      - fetch product
+      - create order item
+      - copy product price
+      - calculate line total
+      - add to order total
+4. Store final total
+5. Save order + items
+6. Return Converted to response DTO response

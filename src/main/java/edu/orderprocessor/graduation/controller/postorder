@@ -1,0 +1,48 @@
+Line by line
+java@PostMapping
+Handles POST /api/orders. No path needed — the base path is already /api/orders from @RequestMapping at the top of the class.
+javapublic ResponseEntity<OrderResponseDTO> createOrder(
+Returns an OrderResponseDTO wrapped in ResponseEntity — not the entity. The entity never leaves the service layer.
+java@Valid @RequestBody OrderRequestDTO requestDTO
+@RequestBody — Jackson converts the JSON the client sent into an OrderRequestDTO object.
+@Valid — checks @NotEmpty on the items list and @Min(1) on each quantity. If anything fails → 400 immediately.
+java    OrderResponseDTO response = orderService.createOrder(requestDTO);
+Passes the whole DTO to the service. The service does everything — validates products, builds entities, calculates total, saves. Returns a fully built OrderResponseDTO back.
+java    return ResponseEntity.status(HttpStatus.CREATED).body(response);
+Wraps the response DTO in a 201 and sends it back to Insomnia.
+
+What Insomnia sees
+Send this:
+json{
+  "items": [
+    { "productId": 1, "quantity": 2 },
+    { "productId": 2, "quantity": 1 }
+  ]
+}
+Get back:
+json{
+  "id": 1,
+  "status": "PENDING",
+  "totalPrice": 2659.97,
+  "createdAt": "2026-05-06T14:30:00",
+  "updatedAt": "2026-05-06T14:30:00",
+  "items": [
+    {
+      "id": 1,
+      "productId": 1,
+      "productName": "Laptop",
+      "quantity": 2,
+      "unitPrice": 1299.99,
+      "lineTotal": 2599.98
+    },
+    {
+      "id": 2,
+      "productId": 2,
+      "productName": "Mouse",
+      "quantity": 1,
+      "unitPrice": 29.99,
+      "lineTotal": 29.99
+    }
+  ]
+}
+Status: 201 Created

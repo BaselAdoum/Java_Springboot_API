@@ -1,0 +1,52 @@
+Products
+MethodURLBody needed
+GET http://localhost:8080/api/products
+GET http://localhost:8080/api/products/1
+GET http://localhost:8080/api/products/search?name=rav
+POST http://localhost:8080/api/productsyes
+PUT http://localhost:8080/api/products/1yes
+DELETE http://localhost:8080/api/products/1
+
+Orders
+MethodURLBody needed
+GET http://localhost:8080/api/orders
+GET http://localhost:8080/api/orders/1
+POST http://localhost:8080/api/orders
+PATCH http://localhost:8080/api/orders/1/status?status=CONFIRMED
+DELETE http://localhost:8080/api/orders/1
+
+Request bodies to paste into Insomnia:
+POST /api/products
+json{
+  "name": "Wireless Mouse",
+  "price": 29.99,
+  "stock": 200
+}
+PUT /api/products/1
+json{
+  "name": "Wireless Mouse Pro",
+  "price": 39.99,
+  "stock": 150
+}
+POST /api/orders
+json{
+  "items": [
+    { "productId": 1, "quantity": 2 },
+    { "productId": 2, "quantity": 1 }
+  ]
+}
+
+Status values for PATCH — just change the query parameter:
+http://localhost:8080/api/orders/1/status?status=CONFIRMED
+http://localhost:8080/api/orders/1/status?status=CANCELLED
+http://localhost:8080/api/orders/1/status?status=PENDING
+
+In the browser you can only test GET requests directly (browsers don't send POST/PUT/DELETE without a form). So browser-friendly URLs are:
+http://localhost:8080/api/products
+http://localhost:8080/api/products/1
+http://localhost:8080/api/orders
+http://localhost:8080/api/orders/1
+Everything else needs Insomnia (or Postman). In Insomnia make sure to set:
+
+Content-Type: application/json in the headers for POST/PUT requests
+The body type to JSON
